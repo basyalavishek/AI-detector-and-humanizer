@@ -12,8 +12,12 @@ def _clean_response(raw: str) -> str | None:
     raw = re.sub(r"^(Here's|This is).*?:", "", raw, flags=re.IGNORECASE).strip()
     return raw if raw else None
 
+
+PROVIDER = os.environ.get("LLM_PROVIDER", "ollama").lower()
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama3-70b-8192")
 
 FULL_TEXT_PROMPT = """\
 You are a humanizer. AI detectors like ZeroGPT flag text by measuring perplexity and burstiness — statistical patterns of predictability and uniformity. Your job is to systematically break those patterns.
@@ -52,58 +56,66 @@ Rules:
 9. Return ONLY the rewritten text — no labels, no explanations."""
 
 
-def humanize_sentence(text: str) -> str | None:
-    """Single-sentence humanization — kept for the LangGraph pipeline."""
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [
-            {"role": "system", "content": FULL_TEXT_PROMPT},
-            {"role": "user", "content": text},
-        ],
-        "stream": False,
-        "options": {
+def _call_llm(text: str, max_tokens: int = 256, timeout: int = 120) -> str | None:
+    messages = [
+        {"role": "system", "content": FULL_TEXT_PROMPT},
+        {"role": "user", "content": text},
+    ]
+
+    if PROVIDER == "groq":
+        if not GROQ_API_KEY:
+            logger.error("GROQ_API_KEY not set")
+            return None
+        payload = {
+            "model": GROQ_MODEL,
+            "messages": messages,
             "temperature": 1.0,
             "top_p": 0.95,
-            "max_tokens": 256,
-        },
-    }
-    try:
-        resp = requests.post(
-            f"{OLLAMA_BASE_URL}/api/chat",
-            json=payload,
-            timeout=120,
-        )
-        resp.raise_for_status()
-        msg = resp.json().get("message", {})
-        return _clean_response(msg.get("content", ""))
-    except requests.RequestException as e:
-        logger.warning("Ollama chat request failed: %s", e)
-        return None
+            "max_tokens": max_tokens,
+        }
+        try:
+            resp = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                json=payload,
+                headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+                timeout=timeout,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            content = data["choices"][0]["message"]["content"]
+            return _clean_response(content)
+        except requests.RequestException as e:
+            logger.warning("Groq request failed: %s", e)
+            return None
+
+    else:
+        payload = {
+            "model": OLLAMA_MODEL,
+            "messages": messages,
+            "stream": False,
+            "options": {
+                "temperature": 1.0,
+                "top_p": 0.95,
+                "max_tokens": max_tokens,
+            },
+        }
+        try:
+            resp = requests.post(
+                f"{OLLAMA_BASE_URL}/api/chat",
+                json=payload,
+                timeout=timeout,
+            )
+            resp.raise_for_status()
+            msg = resp.json().get("message", {})
+            return _clean_response(msg.get("content", ""))
+        except requests.RequestException as e:
+            logger.warning("Ollama request failed: %s", e)
+            return None
+
+
+def humanize_sentence(text: str) -> str | None:
+    return _call_llm(text, max_tokens=256, timeout=120)
 
 
 def humanize_text(text: str) -> str | None:
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [
-            {"role": "system", "content": FULL_TEXT_PROMPT},
-            {"role": "user", "content": text},
-        ],
-        "stream": False,
-        "options": {
-            "temperature": 1.0,
-            "top_p": 0.95,
-            "max_tokens": 768,
-        },
-    }
-    try:
-        resp = requests.post(
-            f"{OLLAMA_BASE_URL}/api/chat",
-            json=payload,
-            timeout=300,
-        )
-        resp.raise_for_status()
-        msg = resp.json().get("message", {})
-        return _clean_response(msg.get("content", ""))
-    except requests.RequestException as e:
-        logger.warning("Ollama chat request failed: %s", e)
-        return None
+    return _call_llm(text, max_tokens=768, timeout=300)
