@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+node_modules
+.next/
+.env
+
+frontend/node_modules/
+
+backend/.venv/
+
+frontend/.next/
+
+backend/src/ai_detector_and_humanizer/__pycache__/  

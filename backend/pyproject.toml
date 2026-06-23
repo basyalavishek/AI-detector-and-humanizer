@@ -1,0 +1,23 @@
+[project]
+name = "ai-detector-and-humanizer"
+version = "0.1.0"
+description = "AI Detector & Humanizer — Single-Detector Humanization Pipeline"
+requires-python = ">=3.12"
+dependencies = [
+    "accelerate>=1.14.0",
+    "fastapi>=0.115.0",
+    "langgraph>=1.2.6",
+    "nltk>=3.9.4",
+    "requests>=2.34.2",
+    "torch>=2.12.1",
+    "transformers>=5.12.1",
+    "uvicorn[standard]>=0.32.0",
+]
+
+[project.scripts]
+ai-detector-and-humanizer = "ai_detector_and_humanizer:main_cli"
+ai-humanizer-api = "ai_detector_and_humanizer.api.server:main"
+
+[build-system]
+requires = ["uv_build>=0.11.20,<0.12.0"]
+build-backend = "uv_build"
